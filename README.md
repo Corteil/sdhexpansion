@@ -27,6 +27,29 @@ Below "Mount", "Remove" and "Format" the menu has two toggles. Select one to swi
 
 Turning on both gives a hands-off setup: plug in the hexpansion and the card's apps appear in the launcher without any menus.
 
+### Mode: SPI or SD 1-bit
+
+The last menu item switches how the badge talks to the card, saved as `sdhexp_sdmode`:
+
+- **SPI** (the default, as before): SPI mode at 20 MHz on the ESP32-S3's SPI2 bus.
+- **SD 1-bit**: the card's own SD protocol on the same wires (CMD = MOSI, CLK = SCK, DAT0 = MISO),
+  at 40 MHz, on the chip's SD/MMC host. Measured on a badge (Corteil/tildagon-sd-max, 2026-12-21):
+  reads about 1.5 MB/s against 0.8 MB/s in SPI mode on a SanDisk Ultra, writes about 30% faster,
+  no data errors. It also leaves SPI2 free, so the HDMI mirror (which needs SPI2) works with the
+  card mounted.
+
+Switching mode unmounts the card, turns its power off and on (a card that has been in SPI mode
+stays in it until its power goes), and mounts it again if it was mounted.
+
+### Two SD hexpansions
+
+The SD/MMC host has two slots, so two of these hexpansions can work at once when both are in
+**SD 1-bit** mode (or one SD 1-bit and one SPI). Two in SPI mode can't: the screen has the
+ESP32-S3's other SPI bus. The first card mounted gets `/sdcard`; another mounts at
+`/sdcard_<port>` (e.g. `/sdcard_3`). Known limit: apps on the second card are in a folder also
+called `sdcard_apps`, and the first card's `sdcard_apps` comes first on the import path, so
+apps on the second card may not start from the launcher. Files on it work normally.
+
 ### Why "sdcard_apps"?
 There's a [bug in micropython](https://github.com/emfcamp/badge-2024-software/issues/334) which means that `import` doesn't work properly if it includes the mount point of a FAT filesystem.  To work around this the driver EEPROM adds the mount-point (`sdcard` which is the name of the folder on the badge where all the files on your card will appear) to the system path.  That means that when `import` is run it searches in the SD card for micropython code.  If the folder where all the apps were installed on the SD card was just called `apps` it would have the same name as the default location on the badge itself and the software wouldn't know which of the two `apps` folders to look in.  The paths discussed here aren't magic, they are all defined in the EEPROM app which is run when the hexpansion is plugged in.
 

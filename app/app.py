@@ -1,7 +1,9 @@
 import vfs
 import app
+import os
 import settings
 import sys
+import time
 from machine import SDCard
 from system.hexpansion.config import HexpansionConfig
 from system.eventbus import eventbus
@@ -11,7 +13,8 @@ from system.launcher.app import AppDirAddedNotificationEvent, AppDirRemovedNotif
 from app_components import Menu, Notification, clear_background
 from system.scheduler.events import RequestForegroundPushEvent
 
-# default location to mount the main flash device
+# default location to mount the main flash device; a second SD hexpansion mounts at
+# MOUNTPATH + "_" + its port (e.g. /sdcard_3)
 MOUNTPATH = "/sdcard"
 APPDIR = "/sdcard_apps"
 
@@ -19,9 +22,13 @@ APPDIR = "/sdcard_apps"
 main_menu_items = ["Mount", "Remove", "Format"]
 AUTOMOUNT_LABEL = "Auto mount: "
 QUIET_LABEL = "Quiet start: "
+MODE_LABEL = "Mode: "
 # keys for the persistent badge settings
 AUTOMOUNT_KEY = "sdhexp_automount"
 QUIET_KEY = "sdhexp_quiet"
+MODE_KEY = "sdhexp_sdmode"
+# SD 1-bit mode clock: 40 MHz uses the card's High Speed mode (nearly every card has it)
+SD_FREQ = 40_000_000
 
 class SDHexpApp(app.App):
     def __init__(self, config=None):
@@ -34,9 +41,10 @@ class SDHexpApp(app.App):
         # user preferences, kept in the badge settings so they survive a reboot
         self.automount = bool(settings.get(AUTOMOUNT_KEY, False))
         self.quiet = bool(settings.get(QUIET_KEY, False))
+        self.sdmode = bool(settings.get(MODE_KEY, False))
 
         # Make a menu GUI widget with the mount, unmount, format and preference options
-        items = main_menu_items + [self.toggle_label(AUTOMOUNT_LABEL, self.automount), self.toggle_label(QUIET_LABEL, self.quiet)]
+        items = main_menu_items + [self.toggle_label(AUTOMOUNT_LABEL, self.automount), self.toggle_label(QUIET_LABEL, self.quiet), self.mode_label()]
         self.menu = Menu(self, items, select_handler=self.select_handler, back_handler=self.back_handler)
 
         # create a handle for the notification
@@ -50,11 +58,16 @@ class SDHexpApp(app.App):
         self.config.ls_pin[0].init(self.config.ls_pin[0].OUT)
         self.config.ls_pin[0].on()
 
-        # set up SD Card in SPI mode
-        # Slot 3 uses SPI1 which isn't the one driving the screen so should be free
-        self.sd = SDCard(slot=3, sck=config.pin[2], cs=config.pin[0], mosi=config.pin[1], miso=config.pin[3])
-
         self.mounted = False
+        self.mountpath = MOUNTPATH
+        self.sd = None
+        self.sd_slot = None
+        self.sd_error = None
+        try:
+            self.make_sd()
+        except Exception as err:
+            # e.g. the bus is in use by another device: shown when the app opens
+            self.sd_error = err
 
         # the automount is done from update() once the app is running
         self.automount_pending = self.automount
@@ -65,24 +78,83 @@ class SDHexpApp(app.App):
         # run the app class init
         super().__init__()
 
+    def make_sd(self):
+        # Power-cycle the card first: a card that has been in SPI mode stays in it
+        # until its power goes, so it couldn't start in SD mode otherwise.
+        c = self.config
+        for p in c.pin:
+            p.init(p.IN)
+        c.ls_pin[0].off()
+        time.sleep_ms(100)
+        c.ls_pin[0].on()
+        time.sleep_ms(100)
+        if self.sdmode:
+            # SD 1-bit mode on the same wires (CMD = MOSI, CLK = SCK, DAT0 = MISO), on
+            # the ESP32-S3's SD/MMC host, which can use any pins. CS (DAT3) stays an
+            # input: the board's pull-up holds it high. It leaves SPI2 free (for the
+            # HDMI mirror or another hexpansion). The host has two slots, so two SD
+            # hexpansions can both run in this mode: take one that is free.
+            self.sd_slot = self.free_slot()
+            self.sd = SDCard(slot=self.sd_slot, width=1, sck=c.pin[2], cmd=c.pin[1],
+                             data=(c.pin[3],), freq=SD_FREQ)
+        else:
+            # SPI mode: slot 3 is SPI2 (the screen has SPI3), so only one card at a
+            # time can use this mode, and not while the HDMI mirror is attached
+            self.sd_slot = None
+            self.sd = SDCard(slot=3, sck=c.pin[2], cs=c.pin[0], mosi=c.pin[1], miso=c.pin[3])
+
+    def free_slot(self):
+        used = []
+        try:
+            from system.scheduler import scheduler
+            for a in scheduler.apps:
+                if a is not self and getattr(a, "sd", None) is not None:
+                    used.append(getattr(a, "sd_slot", None))
+        except Exception:
+            pass
+        return 0 if 1 in used else 1
+
     def deinit(self):
         if self.mounted:
-            vfs.umount(MOUNTPATH)
-            if MOUNTPATH in sys.path:
-                del sys.path[sys.path.index(MOUNTPATH)]
-            eventbus.emit(AppDirRemovedNotificationEvent(MOUNTPATH+APPDIR))
+            vfs.umount(self.mountpath)
+            if self.mountpath in sys.path:
+                del sys.path[sys.path.index(self.mountpath)]
+            eventbus.emit(AppDirRemovedNotificationEvent(self.mountpath+APPDIR))
             self.mounted = False
-        self.sd.deinit()
+        if self.sd:
+            self.sd.deinit()
+            self.sd = None
 
     def toggle_label(self, label, value):
         return label + ("On" if value else "Off")
 
+    def mode_label(self):
+        return MODE_LABEL + ("SD 1-bit" if self.sdmode else "SPI")
+
     def mount(self):
-        # mounts the device at the default location
-        vfs.mount(self.sd, MOUNTPATH)
-        sys.path.append(MOUNTPATH)
-        eventbus.emit(AppDirAddedNotificationEvent(MOUNTPATH+APPDIR))
+        if self.sd is None:
+            self.make_sd()
+        # mounts the device at the default location, or at /sdcard_<port> when another
+        # SD hexpansion already has it
+        self.mountpath = MOUNTPATH
+        if MOUNTPATH[1:] in os.listdir("/"):
+            self.mountpath = MOUNTPATH + "_" + str(self.config.port)
+        vfs.mount(self.sd, self.mountpath)
+        sys.path.append(self.mountpath)
+        eventbus.emit(AppDirAddedNotificationEvent(self.mountpath+APPDIR))
         self.mounted = True
+
+    def switch_mode(self, item_idx):
+        # flip SPI / SD 1-bit, store it, and restart the card in the new mode
+        was_mounted = self.mounted
+        self.deinit()
+        self.sdmode = not self.sdmode
+        settings.set(MODE_KEY, self.sdmode)
+        settings.save()
+        self.menu.menu_items[item_idx] = self.mode_label()
+        self.make_sd()
+        if was_mounted:
+            self.mount()
 
     def toggle(self, key, label, value, item_idx):
         # flip a preference, store it and update the menu text
@@ -102,6 +174,8 @@ class SDHexpApp(app.App):
                 self.deinit()
             elif item == "Format":
                 # Format the drive as FAT
+                if self.sd is None:
+                    self.make_sd()
                 vfs.VfsFat.mkfs(self.sd)
             elif item.startswith(AUTOMOUNT_LABEL):
                 self.automount = self.toggle(AUTOMOUNT_KEY, AUTOMOUNT_LABEL, self.automount, item_idx)
@@ -109,6 +183,9 @@ class SDHexpApp(app.App):
             elif item.startswith(QUIET_LABEL):
                 self.quiet = self.toggle(QUIET_KEY, QUIET_LABEL, self.quiet, item_idx)
                 item = "Quiet start"
+            elif item.startswith(MODE_LABEL):
+                self.switch_mode(item_idx)
+                item = self.mode_label()
             # if the try-catch hasn't jumped out yet then what we tried to do must have succeded
             self.notification = Notification(f"{item} succeded")
         except Exception as err:
@@ -128,6 +205,11 @@ class SDHexpApp(app.App):
 
     def update(self, delta):
         failed = False
+        if self.sd_error is not None:
+            failed = True
+            self.notification = Notification(f"Card start failed {self.sd_error}")
+            self.sd_error = None
+            self.automount_pending = False
         if self.automount_pending:
             self.automount_pending = False
             try:
