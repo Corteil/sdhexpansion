@@ -30,6 +30,16 @@ MODE_KEY = "sdhexp_sdmode"
 # SD 1-bit mode clock: 40 MHz uses the card's High Speed mode (nearly every card has it)
 SD_FREQ = 40_000_000
 
+def sdmmc():
+    # Shared with other SD drivers (e.g. the dual micro SD hexpansion): SD/MMC slots in
+    # use, and card objects kept open. Closing (or garbage-collecting) any SD/MMC SDCard
+    # stops the whole host, cutting off the other slot, so the host is only closed when
+    # the last user goes.
+    r = sys.modules.get("_sdmmc")
+    if r is None:
+        r = sys.modules["_sdmmc"] = {"used": {}, "keep": []}
+    return r
+
 class SDHexpApp(app.App):
     def __init__(self, config=None):
         # if this is run from the EEPROM then config will be a HexpansionConfig for whatever slot it's plugged into
@@ -94,25 +104,32 @@ class SDHexpApp(app.App):
             # input: the board's pull-up holds it high. It leaves SPI2 free (for the
             # HDMI mirror or another hexpansion). The host has two slots, so two SD
             # hexpansions can both run in this mode: take one that is free.
-            self.sd_slot = self.free_slot()
-            self.sd = SDCard(slot=self.sd_slot, width=1, sck=c.pin[2], cmd=c.pin[1],
+            used = sdmmc()["used"]
+            slot = 0 if 1 in used else 1
+            if slot in used:
+                raise OSError("both SD/MMC slots in use")
+            self.sd = SDCard(slot=slot, width=1, sck=c.pin[2], cmd=c.pin[1],
                              data=(c.pin[3],), freq=SD_FREQ)
+            used[slot] = self
+            self.sd_slot = slot
         else:
             # SPI mode: slot 3 is SPI2 (the screen has SPI3), so only one card at a
             # time can use this mode, and not while the HDMI mirror is attached
             self.sd_slot = None
             self.sd = SDCard(slot=3, sck=c.pin[2], cs=c.pin[0], mosi=c.pin[1], miso=c.pin[3])
 
-    def free_slot(self):
-        used = []
-        try:
-            from system.scheduler import scheduler
-            for a in scheduler.apps:
-                if a is not self and getattr(a, "sd", None) is not None:
-                    used.append(getattr(a, "sd_slot", None))
-        except Exception:
-            pass
-        return 0 if 1 in used else 1
+    def drop_sd(self):
+        sd, slot, self.sd, self.sd_slot = self.sd, self.sd_slot, None, None
+        if slot is None:
+            sd.deinit()  # SPI mode: closes only this card's SPI bus
+            return
+        r = sdmmc()
+        r["used"].pop(slot, None)
+        r["keep"].append(sd)  # closing it now would stop the other slot too
+        if not r["used"]:
+            for k in r["keep"]:
+                k.deinit()
+            del r["keep"][:]
 
     def deinit(self):
         if self.mounted:
@@ -122,8 +139,7 @@ class SDHexpApp(app.App):
             eventbus.emit(AppDirRemovedNotificationEvent(self.mountpath+APPDIR))
             self.mounted = False
         if self.sd:
-            self.sd.deinit()
-            self.sd = None
+            self.drop_sd()
 
     def toggle_label(self, label, value):
         return label + ("On" if value else "Off")
