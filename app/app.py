@@ -148,6 +148,10 @@ class SDHexpApp(app.App):
         return MODE_LABEL + ("SD 1-bit" if self.sdmode else "SPI")
 
     def mount(self):
+        if self.mounted:
+            # a second mount of the same card would be left behind by Remove, and the
+            # launcher reading it then restarts the badge
+            return
         if self.sd is None:
             self.make_sd()
         # mounts the device at the default location, or at /sdcard_<port> when another
