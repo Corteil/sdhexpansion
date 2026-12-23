@@ -164,6 +164,11 @@ class SDHexpApp(app.App):
     def toggle_label(self, label, value):
         return label + ("On" if value else "Off")
 
+    def details(self):
+        # the mounted card's size and free space
+        s = os.statvfs(self.mountpath)
+        return "%.1f GB, %.1f free" % (s[1] * s[2] / 1e9, s[1] * s[3] / 1e9)
+
     def mode_label(self):
         return MODE_LABEL + ("SD 1-bit" if self.sdmode else "SPI")
 
@@ -209,7 +214,8 @@ class SDHexpApp(app.App):
         try:
             if item == MOUNT:
                 self.mount()
-                item = "%s mounted (%s)" % (self.mountpath, "SPI" if self.sd_slot is None else "SD 1-bit")
+                item = "%s mounted (%s) %s" % (self.mountpath, "SPI" if self.sd_slot is None else "SD 1-bit",
+                                                self.details())
             elif item == REMOVE:
                 # unmounts (safely removes) the storage
                 self.deinit()
