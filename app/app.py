@@ -263,12 +263,16 @@ class SDHexpApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         self.menu.draw(ctx)
-        if self.mounted and self.menu.position < 2:
-            # above the menu, in its colour and centred like it (further down the menu its
-            # lines are in the way); the badge keeps the free space count in memory, so
-            # this doesn't read the card each time
+        if self.mounted:
+            # the card's details in a strip at the top, over the menu lines that scroll up
+            # there; the badge keeps the free space count in memory, so this doesn't read
+            # the card each time
+            ctx.save()
+            ctx.rectangle(-120, -120, 240, 40).clip()
+            clear_background(ctx)
             ctx.font_size = 14
-            ctx.move_to(0, -90).text(self.details())
+            ctx.rgb(1, 1, 1).move_to(0, -92).text(self.details())
+            ctx.restore()
         if self.notification:
             self.notification.draw(ctx)
 
