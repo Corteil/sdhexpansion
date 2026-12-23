@@ -18,8 +18,11 @@ from system.scheduler.events import RequestForegroundPushEvent
 MOUNTPATH = "/sdcard"
 APPDIR = "/sdcard_apps"
 
-# menu item text for the actions, the last two are toggles whose labels show their state
-main_menu_items = ["Mount", "Remove", "Format"]
+# menu item text: the first item mounts or removes the card, whichever applies, and the
+# options are toggles whose labels show their state
+MOUNT = "Card: Mount"
+REMOVE = "Card: Remove"
+FORMAT = "Format card"
 AUTOMOUNT_LABEL = "Auto mount: "
 QUIET_LABEL = "Quiet start: "
 MODE_LABEL = "Mode: "
@@ -54,7 +57,7 @@ class SDHexpApp(app.App):
         self.sdmode = bool(settings.get(MODE_KEY, False))
 
         # Make a menu GUI widget with the mount, unmount, format and preference options
-        items = main_menu_items + [self.toggle_label(AUTOMOUNT_LABEL, self.automount), self.toggle_label(QUIET_LABEL, self.quiet), self.mode_label()]
+        items = [MOUNT, FORMAT, self.toggle_label(AUTOMOUNT_LABEL, self.automount), self.toggle_label(QUIET_LABEL, self.quiet), self.mode_label()]
         self.menu = Menu(self, items, select_handler=self.select_handler, back_handler=self.back_handler)
 
         # create a handle for the notification
@@ -141,6 +144,7 @@ class SDHexpApp(app.App):
                 del sys.path[sys.path.index(self.mountpath)]
             eventbus.emit(AppDirRemovedNotificationEvent(self.mountpath+APPDIR))
             self.mounted = False
+            self.menu.menu_items[0] = MOUNT
         if self.sd:
             self.drop_sd()
 
@@ -166,6 +170,7 @@ class SDHexpApp(app.App):
         sys.path.append(self.mountpath)
         eventbus.emit(AppDirAddedNotificationEvent(self.mountpath+APPDIR))
         self.mounted = True
+        self.menu.menu_items[0] = REMOVE
 
     def switch_mode(self, item_idx):
         # flip SPI / SD 1-bit, store it, and restart the card in the new mode
@@ -191,15 +196,17 @@ class SDHexpApp(app.App):
         # menu handler we try catch this whole thing to keep the code small for embedding in the EEPROM
         armed, self.armed = self.armed, False
         try:
-            if item == "Mount":
+            if item == MOUNT:
                 self.mount()
-            elif item == "Remove":
+                item = "%s mounted (%s)" % (self.mountpath, "SD 1-bit" if self.sdmode else "SPI")
+            elif item == REMOVE:
                 # unmounts (safely removes) the storage
                 self.deinit()
-            elif item == "Format" and not armed:
+                item = "Card removed: safe to take out"
+            elif item == FORMAT and not armed:
                 self.armed = True
                 item = "Select again to ERASE the card"
-            elif item == "Format":
+            elif item == FORMAT:
                 # Format the drive as FAT: unmounted first, so nothing uses the old filesystem
                 was_mounted = self.mounted
                 self.deinit()
@@ -207,6 +214,7 @@ class SDHexpApp(app.App):
                 vfs.VfsFat.mkfs(self.sd)
                 if was_mounted:
                     self.mount()
+                item = "Card formatted"
             elif item.startswith(AUTOMOUNT_LABEL):
                 self.automount = self.toggle(AUTOMOUNT_KEY, AUTOMOUNT_LABEL, self.automount, item_idx)
                 item = self.menu.menu_items[item_idx]
@@ -216,14 +224,11 @@ class SDHexpApp(app.App):
             elif item.startswith(MODE_LABEL):
                 self.switch_mode(item_idx)
                 item = self.mode_label()
-            # if the try-catch hasn't jumped out yet then what we tried to do must have succeeded:
-            # an option shows its new setting, e.g. "Auto mount: On"
-            if item in main_menu_items:
-                item += " succeeded"
+            # if the try-catch hasn't jumped out yet then what we tried to do must have succeeded
             self.notification = Notification(item)
         except Exception as err:
             # let the user know something went wrong
-            self.notification = Notification(f"{item} failed {err}")
+            self.notification = Notification(f"{item} failed: {err}")
 
     def back_handler(self):
         # no state is saved in the app just minimise when the user is done with their choices

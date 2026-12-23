@@ -15,16 +15,18 @@ cards will be.
 3. Safely remove the SD card from your computer
 4. Plug it into your hexpansion
 5. Power up the badge
-6. The hexpansion app for your SD card reader should pop up with menu items "Mount", "Remove" and "Format" (plus the options described below).  Select the "Mount" option then exit the app (button F on the badge front-panel).
+6. The hexpansion app for your SD card reader should pop up with menu items "Card: Mount" and "Format card" (plus the options described below).  Select "Card: Mount" then exit the app (button F on the badge front-panel).
 7. Now look at the bottom of the list of apps on the launcher, the apps on your SD card should be there and ready to go!
+
+Once the card is mounted, the first menu item becomes "Card: Remove". Select it before you take the card out.
 
 ### Auto mount and quiet start
 
-"Format" erases the card, so it asks you to select it a second time. It unmounts the card first, and mounts it again afterwards if it was mounted.
+"Format card" erases the card, so it asks you to select it a second time. It unmounts the card first, and mounts it again afterwards if it was mounted.
 
-Below "Mount", "Remove" and "Format" the menu has two toggles. Select one to switch it between On and Off. The choices are saved in the badge settings (`sdhexp_automount` and `sdhexp_quiet`), so they survive a reboot.
+Below those two items the menu has two toggles. Select one to switch it between On and Off. The choices are saved in the badge settings (`sdhexp_automount` and `sdhexp_quiet`), so they survive a reboot.
 
-- **Auto mount**: when On, the card is mounted as soon as the hexpansion app starts, so the apps on it show up in the launcher without you having to select "Mount". If the mount fails, the app comes to the foreground and shows the error.
+- **Auto mount**: when On, the card is mounted as soon as the hexpansion app starts, so the apps on it show up in the launcher without you having to select "Card: Mount". If the mount fails, the app comes to the foreground and shows the error.
 - **Quiet start**: when On, the app no longer pops up when the hexpansion is detected. It runs in the background and is listed in the launcher as "SD Card" (with the hexpansion symbol and slot number in front), so you can still open it to change settings, remove or format the card.
 
 Turning on both gives a hands-off setup: plug in the hexpansion and the card's apps appear in the launcher without any menus.
@@ -80,4 +82,4 @@ interrupt the normal OS and get a Python prompt.  Make sure the SDHexpansion is 
 
     import prepare_eeprom
 
-And that's it, the code runs on import and should have set up the EEPROM and copied the app.  Reboop the badge and you should get a new app offering to let you "Mount", "Remove" or "Format" the SD card.
+And that's it, the code runs on import and should have set up the EEPROM and copied the app.  Reboop the badge and you should get a new app offering to let you mount or format the SD card.
