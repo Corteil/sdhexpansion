@@ -195,15 +195,18 @@ class SDHexpApp(app.App):
                 vfs.VfsFat.mkfs(self.sd)
             elif item.startswith(AUTOMOUNT_LABEL):
                 self.automount = self.toggle(AUTOMOUNT_KEY, AUTOMOUNT_LABEL, self.automount, item_idx)
-                item = "Auto mount"
+                item = self.menu.menu_items[item_idx]
             elif item.startswith(QUIET_LABEL):
                 self.quiet = self.toggle(QUIET_KEY, QUIET_LABEL, self.quiet, item_idx)
-                item = "Quiet start"
+                item = self.menu.menu_items[item_idx]
             elif item.startswith(MODE_LABEL):
                 self.switch_mode(item_idx)
                 item = self.mode_label()
-            # if the try-catch hasn't jumped out yet then what we tried to do must have succeded
-            self.notification = Notification(f"{item} succeded")
+            # if the try-catch hasn't jumped out yet then what we tried to do must have succeeded:
+            # an option shows its new setting, e.g. "Auto mount: On"
+            if item in main_menu_items:
+                item += " succeeded"
+            self.notification = Notification(item)
         except Exception as err:
             # let the user know something went wrong
             self.notification = Notification(f"{item} failed {err}")
