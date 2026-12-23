@@ -45,7 +45,7 @@ The last menu item switches how the badge talks to the card, saved as `sdhexp_sd
 Switching mode unmounts the card, turns its power off and on (a card that has been in SPI mode
 stays in it until its power goes), and mounts it again if it was mounted.
 
-If a card doesn't answer in SD 1-bit mode, the driver uses SPI for it, whatever the menu says: the message after mounting shows the mode in use, with the card's size and free space. SPI mode needs SPI2, so it can't start
+If a card doesn't answer in SD 1-bit mode, the driver uses SPI for it, whatever the menu says: the message after mounting shows the mode in use, with the card's size and free space. Those two are also shown at the top of the menu. SPI mode needs SPI2, so it can't start
 while the HDMI mirror or another SD board in SPI mode is using it. The bus is only taken while the
 card is mounted.
 

@@ -166,7 +166,10 @@ class SDHexpApp(app.App):
 
     def details(self):
         # the mounted card's size and free space
-        s = os.statvfs(self.mountpath)
+        try:
+            s = os.statvfs(self.mountpath)
+        except OSError:
+            return ""  # e.g. pulled out while mounted
         return "%.1f GB, %.1f free" % (s[1] * s[2] / 1e9, s[1] * s[3] / 1e9)
 
     def mode_label(self):
@@ -260,6 +263,12 @@ class SDHexpApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         self.menu.draw(ctx)
+        if self.mounted and self.menu.position < 2:
+            # above the menu, in its colour and centred like it (further down the menu its
+            # lines are in the way); the badge keeps the free space count in memory, so
+            # this doesn't read the card each time
+            ctx.font_size = 14
+            ctx.move_to(0, -90).text(self.details())
         if self.notification:
             self.notification.draw(ctx)
 
