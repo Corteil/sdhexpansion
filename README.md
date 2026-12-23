@@ -20,6 +20,8 @@ cards will be.
 
 ### Auto mount and quiet start
 
+"Format" erases the card, so it asks you to select it a second time. It unmounts the card first, and mounts it again afterwards if it was mounted.
+
 Below "Mount", "Remove" and "Format" the menu has two toggles. Select one to switch it between On and Off. The choices are saved in the badge settings (`sdhexp_automount` and `sdhexp_quiet`), so they survive a reboot.
 
 - **Auto mount**: when On, the card is mounted as soon as the hexpansion app starts, so the apps on it show up in the launcher without you having to select "Mount". If the mount fails, the app comes to the foreground and shows the error.
