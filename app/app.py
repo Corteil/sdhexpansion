@@ -78,12 +78,6 @@ class SDHexpApp(app.App):
         self.mountpath = MOUNTPATH
         self.sd = None
         self.sd_slot = None
-        self.sd_error = None
-        try:
-            self.make_sd()
-        except Exception as err:
-            # e.g. the bus is in use by another device: shown when the app opens
-            self.sd_error = err
 
         # the automount is done from update() once the app is running
         self.automount_pending = self.automount
@@ -94,7 +88,26 @@ class SDHexpApp(app.App):
         # run the app class init
         super().__init__()
 
-    def make_sd(self):
+    def start_card(self):
+        # Start the card afresh (it may have been swapped) and check that it answers. If
+        # it doesn't in SD 1-bit mode, it is used in SPI mode instead.
+        for sdmode in (True, False) if self.sdmode else (False,):
+            if self.sd:
+                self.drop_sd()
+            try:
+                self.make_sd(sdmode)
+                self.sd.info()
+                return
+            except Exception as e:
+                err = e
+        if self.sd:
+            self.drop_sd()
+        if err.args and err.args[0] == -259:  # ESP_ERR_INVALID_STATE
+            raise OSError("needs SPI, in use by HDMI or another SD board" if self.sdmode
+                          else "SPI in use by HDMI or another SD board")
+        raise OSError("no answer, is a card in?")
+
+    def make_sd(self, sdmode=None):
         # Power-cycle the card first: a card that has been in SPI mode stays in it
         # until its power goes, so it couldn't start in SD mode otherwise.
         c = self.config
@@ -104,7 +117,7 @@ class SDHexpApp(app.App):
         time.sleep_ms(100)
         c.ls_pin[0].on()
         time.sleep_ms(100)
-        if self.sdmode:
+        if self.sdmode if sdmode is None else sdmode:
             # SD 1-bit mode on the same wires (CMD = MOSI, CLK = SCK, DAT0 = MISO), on
             # the ESP32-S3's SD/MMC host, which can use any pins. CS (DAT3) stays an
             # input: the board's pull-up holds it high. It leaves SPI2 free (for the
@@ -159,8 +172,7 @@ class SDHexpApp(app.App):
             # a second mount of the same card would be left behind by Remove, and the
             # launcher reading it then restarts the badge
             return
-        if self.sd is None:
-            self.make_sd()
+        self.start_card()
         # mounts the device at the default location, or at /sdcard_<port> when another
         # SD hexpansion already has it
         self.mountpath = MOUNTPATH
@@ -180,7 +192,6 @@ class SDHexpApp(app.App):
         settings.set(MODE_KEY, self.sdmode)
         settings.save()
         self.menu.menu_items[item_idx] = self.mode_label()
-        self.make_sd()
         if was_mounted:
             self.mount()
 
@@ -198,7 +209,7 @@ class SDHexpApp(app.App):
         try:
             if item == MOUNT:
                 self.mount()
-                item = "%s mounted (%s)" % (self.mountpath, "SD 1-bit" if self.sdmode else "SPI")
+                item = "%s mounted (%s)" % (self.mountpath, "SPI" if self.sd_slot is None else "SD 1-bit")
             elif item == REMOVE:
                 # unmounts (safely removes) the storage
                 self.deinit()
@@ -210,10 +221,12 @@ class SDHexpApp(app.App):
                 # Format the drive as FAT: unmounted first, so nothing uses the old filesystem
                 was_mounted = self.mounted
                 self.deinit()
-                self.make_sd()
+                self.start_card()
                 vfs.VfsFat.mkfs(self.sd)
                 if was_mounted:
                     self.mount()
+                else:
+                    self.deinit()  # leaves the bus free
                 item = "Card formatted"
             elif item.startswith(AUTOMOUNT_LABEL):
                 self.automount = self.toggle(AUTOMOUNT_KEY, AUTOMOUNT_LABEL, self.automount, item_idx)
@@ -228,6 +241,8 @@ class SDHexpApp(app.App):
             self.notification = Notification(item)
         except Exception as err:
             # let the user know something went wrong
+            if not self.mounted:
+                self.deinit()  # leaves the bus free
             self.notification = Notification(f"{item} failed: {err}")
 
     def back_handler(self):
@@ -244,11 +259,6 @@ class SDHexpApp(app.App):
 
     def update(self, delta):
         failed = False
-        if self.sd_error is not None:
-            failed = True
-            self.notification = Notification(f"Card start failed {self.sd_error}")
-            self.sd_error = None
-            self.automount_pending = False
         if self.automount_pending:
             self.automount_pending = False
             try:
@@ -256,7 +266,8 @@ class SDHexpApp(app.App):
             except Exception as err:
                 # a failed automount is worth interrupting for, even in quiet mode
                 failed = True
-                self.notification = Notification(f"Mount failed {err}")
+                self.deinit()  # leaves the bus free
+                self.notification = Notification(f"Mount failed: {err}")
         if not self.foregrounded: # Bring the app to the foreground on first run unless quiet
             if failed or not self.quiet:
                 eventbus.emit(RequestForegroundPushEvent(self))
