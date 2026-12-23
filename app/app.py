@@ -1,3 +1,7 @@
+# Modified version of Nathan Dumont's SD Hexpansion app (https://github.com/hairymnstr/sdhexpansion),
+# licensed under CERN-OHL-P v2 (see LICENSE.txt).
+# Modified by Brian Corteil, October to December 2026: added auto mount, quiet start, SD 1-bit mode and support for two SD hexpansions, among other menu and mounting changes.
+#
 import vfs
 import app
 import os

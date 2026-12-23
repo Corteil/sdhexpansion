@@ -87,3 +87,9 @@ interrupt the normal OS and get a Python prompt.  Make sure the SDHexpansion is 
     import prepare_eeprom
 
 And that's it, the code runs on import and should have set up the EEPROM and copied the app.  Reboop the badge and you should get a new app offering to let you mount or format the SD card.
+
+## Licence and changes
+
+This app/driver is an alternative to, and based on, the original firmware in [Nathan Dumont's SD Hexpansion](https://github.com/hairymnstr/sdhexpansion). It is licensed under the CERN Open Hardware Licence Version 2 - Permissive (see [LICENSE.txt](LICENSE.txt)).
+
+Modified by Brian Corteil, October to December 2026: added auto mount, quiet start, SD 1-bit mode and support for two SD hexpansions, among other menu and mounting changes.
