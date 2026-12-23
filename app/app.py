@@ -68,6 +68,9 @@ class SDHexpApp(app.App):
         self.config.ls_pin[0].init(self.config.ls_pin[0].OUT)
         self.config.ls_pin[0].on()
 
+        # Format was selected once: selecting it again right after erases the card
+        self.armed = False
+
         self.mounted = False
         self.mountpath = MOUNTPATH
         self.sd = None
@@ -186,17 +189,24 @@ class SDHexpApp(app.App):
 
     def select_handler(self, item, item_idx):
         # menu handler we try catch this whole thing to keep the code small for embedding in the EEPROM
+        armed, self.armed = self.armed, False
         try:
             if item == "Mount":
                 self.mount()
             elif item == "Remove":
                 # unmounts (safely removes) the storage
                 self.deinit()
+            elif item == "Format" and not armed:
+                self.armed = True
+                item = "Select again to ERASE the card"
             elif item == "Format":
-                # Format the drive as FAT
-                if self.sd is None:
-                    self.make_sd()
+                # Format the drive as FAT: unmounted first, so nothing uses the old filesystem
+                was_mounted = self.mounted
+                self.deinit()
+                self.make_sd()
                 vfs.VfsFat.mkfs(self.sd)
+                if was_mounted:
+                    self.mount()
             elif item.startswith(AUTOMOUNT_LABEL):
                 self.automount = self.toggle(AUTOMOUNT_KEY, AUTOMOUNT_LABEL, self.automount, item_idx)
                 item = self.menu.menu_items[item_idx]
@@ -217,6 +227,7 @@ class SDHexpApp(app.App):
 
     def back_handler(self):
         # no state is saved in the app just minimise when the user is done with their choices
+        self.armed = False
         self.minimise()
 
     # ctx GUI stuff just taken from the examples
